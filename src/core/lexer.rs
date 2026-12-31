@@ -9,8 +9,11 @@ pub(super) enum TokenKind {
     Match,
     Comma,
     Equals,
+    FatArrow,
     OpenParen,
     CloseParen,
+    OpenBrace,
+    CloseBrace,
     EndOfInput,
 }
 
@@ -68,9 +71,18 @@ impl<'a> Lexer<'a> {
                 self.read_identifier(offset)
             }
             Some(',') => TokenKind::Comma,
-            Some('=') => TokenKind::Equals,
+            Some('=') => {
+                if self.source[self.position..].starts_with('>') {
+                    self.advance();
+                    TokenKind::FatArrow
+                } else {
+                    TokenKind::Equals
+                }
+            }
             Some('(') => TokenKind::OpenParen,
             Some(')') => TokenKind::CloseParen,
+            Some('{') => TokenKind::OpenBrace,
+            Some('}') => TokenKind::CloseBrace,
             None => TokenKind::EndOfInput,
             Some(_) => return Err(Self::error("Unexpected character in expression", offset)),
         };

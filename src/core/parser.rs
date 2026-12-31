@@ -143,24 +143,27 @@ impl<'a> Parser<'a> {
 
     fn parse_match(lexer: &mut Lexer<'_>, offset: usize) -> Result<AstNode, Error> {
         let subject = lexer.next_token()?;
-        let value = Self::parse_match_operand(lexer, subject)?;
+        let value = Self::parse_expression_node(lexer, subject)?;
+        let open = lexer.next_token()?;
+        if !matches!(open.kind, TokenKind::OpenBrace) {
+            return Err(Self::error("Expected '{' after match value", open.offset));
+        }
         let mut arms = Vec::new();
         let mut wildcard = false;
         loop {
-            let next = lexer.peek_token()?;
-            if matches!(
-                next.kind,
-                TokenKind::CloseParen | TokenKind::Comma | TokenKind::EndOfInput
-            ) {
+            let token = lexer.next_token()?;
+            if matches!(token.kind, TokenKind::CloseBrace) {
                 break;
+            }
+            if matches!(token.kind, TokenKind::EndOfInput) {
+                return Err(Self::error("Unterminated match expression", offset));
             }
             if wildcard {
                 return Err(Self::error(
                     "Wildcard must be the last match arm",
-                    next.offset,
+                    token.offset,
                 ));
             }
-            let token = lexer.next_token()?;
             let pattern = match token.kind {
                 TokenKind::StringLiteral(value) => MatchPattern::String(value),
                 TokenKind::AtomLiteral(atom) => MatchPattern::Atom(atom),
@@ -177,12 +180,33 @@ impl<'a> Parser<'a> {
                     ));
                 }
             };
-            let token = lexer.next_token()?;
-            let result = Self::parse_match_operand(lexer, token)?;
+            let arrow = lexer.next_token()?;
+            if !matches!(arrow.kind, TokenKind::FatArrow) {
+                return Err(Self::error(
+                    "Expected '=>' after match pattern",
+                    arrow.offset,
+                ));
+            }
+            let result_token = lexer.next_token()?;
+            let result = Self::parse_expression_node(lexer, result_token)?;
             arms.push(MatchArm {
                 pattern,
                 value: result,
             });
+            let separator = lexer.next_token()?;
+            match separator.kind {
+                TokenKind::Comma => {}
+                TokenKind::CloseBrace => break,
+                TokenKind::EndOfInput => {
+                    return Err(Self::error("Unterminated match expression", offset));
+                }
+                _ => {
+                    return Err(Self::error(
+                        "Expected ',' or '}' after match arm",
+                        separator.offset,
+                    ));
+                }
+            }
         }
         if arms.is_empty() {
             return Err(Self::error("Expected at least one match arm", offset));
@@ -191,16 +215,6 @@ impl<'a> Parser<'a> {
             value: Box::new(value),
             arms,
         })
-    }
-
-    fn parse_match_operand(lexer: &mut Lexer<'_>, token: Token) -> Result<AstNode, Error> {
-        if matches!(token.kind, TokenKind::Match) {
-            return Err(Self::error(
-                "Nested match requires parentheses",
-                token.offset,
-            ));
-        }
-        Self::parse_expression_node(lexer, token)
     }
 
     pub(crate) fn parse_identifier(self) -> Result<String, Error> {
